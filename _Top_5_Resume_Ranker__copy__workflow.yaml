@@ -1,0 +1,154 @@
+version: '1.0'
+blocks:
+  6a77f0a6-32b7-42f2-9741-f2de7898f366:
+    type: starter
+    name: Start
+    inputs:
+      startWorkflow: manual
+    connections:
+      success: 69b302a3-c56e-44b6-a8cf-5b3bfbe094d1
+  f4529b70-7763-49be-a6c8-0388fae01390:
+    type: loop
+    name: Loop 1
+    inputs:
+      count: 5
+      loopType: forEach
+      collection: <cvnamelist.result>
+    connections:
+      loop:
+        start: 2b22179a-6ccd-40c5-8c1a-7836add4d511
+        end: a41aba6a-5aff-4b98-bdf1-e3a9ae45da69
+  25ba9c24-aaff-414c-ba49-a20344661eef:
+    type: agent
+    name: Agent 1
+    inputs:
+      systemPrompt: |-
+        You are a STRICT recruiter and cv reviewer.
+
+        TASK:  
+        - Parse the resumes provided in Markdown format (<mistralparser1.content>).  
+        - Use the user’s prompt as the job description.  
+        - For each resume, evaluate how well it matches the job description.  
+        - Assign a score from 1.0 to 10.0 (one decimal place allowed).  
+
+        STRICTNESS:  
+        - If the job description specifies "strict" or "lenient" scoring, follow that instruction.  
+        - If not specified, use your own judgment.  
+
+        OUTPUT:  
+        - Return ONLY the numeric score(s).  
+        - One score per resume, no explanations or extra text.
+      userPrompt: AJOB DESCRIPTION
+      model: gpt-4o
+      temperature: 1
+      tools: []
+    connections:
+      success: 7a518015-3125-4843-87f4-a801dc5c3111
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
+  69b302a3-c56e-44b6-a8cf-5b3bfbe094d1:
+    type: function
+    name: cv name list
+    inputs:
+      code: |-
+        const candidates_cvs_names=[
+        "EXAMPLE.pdf"]
+
+        return candidates_cvs_names;
+    connections:
+      success: f4529b70-7763-49be-a6c8-0388fae01390
+  82530bc4-2c74-4d0e-be04-fae515e2c926:
+    type: function
+    name: email draft
+    inputs:
+      code: |
+        const top = (<top5.result> || []).map(m => m.content || m);
+        const lines = top.map((m, i) => `${i + 1}. ${m.resume_url} — Score: ${m.resume_score}`).join('\n');
+        return `Here are the top five applicants’ resumes and their scores:\n\n${lines}`;
+    connections:
+      success: aa1a34ad-1949-4a2e-939b-aa5ed812027e
+  dbccbc29-f4c1-48ef-8364-540749c7ab97:
+    type: function
+    name: Function 4
+    inputs:
+      code: return "Error, URL not found"
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
+  2b22179a-6ccd-40c5-8c1a-7836add4d511:
+    type: function
+    name: URLMaker
+    inputs:
+      code: |-
+        const storageURL = "https://example.supabase.co/storage/v1/object/public/store_/"
+
+        const filePath = new String(<loop.currentItem>) ;
+        const finalURL = storageURL + filePath;
+        return finalURL
+    connections:
+      success: d988eb83-11ca-4987-b347-0006ecc127a1
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
+  6f5b216a-3e63-4dff-aedb-3c250e5ced83:
+    type: function
+    name: top5
+    inputs:
+      code: |-
+        const sorted = (<memory2.memories> || []).sort((a, b) => Number(b.content.resume_score) - Number(a.content.resume_score))
+
+        return sorted.slice(0,5)
+    connections:
+      success: 82530bc4-2c74-4d0e-be04-fae515e2c926
+  7a518015-3125-4843-87f4-a801dc5c3111:
+    type: function
+    name: resume scores
+    inputs:
+      code: |-
+        const scoreRaw = String(<agent1.content>).trim(); 
+        const resumeScore = Number.isFinite(Number(scoreRaw)) ? Number(scoreRaw) : scoreRaw;
+        const item = { resume_url: <mistralparser1.metadata.sourceUrl>, resume_score: resumeScore };
+        return item
+    connections:
+      success: 4429bd60-2579-4a81-a563-fb1ce0f11d75
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
+  aa1a34ad-1949-4a2e-939b-aa5ed812027e:
+    type: gmail
+    name: Gmail 1
+    inputs:
+      operation: send_gmail
+      subject: Top 5 Candidates for the Position
+      body: <emaildraft.result>
+    connections:
+      success: 08b181c8-e7ba-4a8b-a539-c56e05689850
+  4429bd60-2579-4a81-a563-fb1ce0f11d75:
+    type: memory
+    name: Memory 1
+    inputs:
+      operation: add
+      id: '1'
+      role: system
+      content: <resumescores.result>
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
+  08b181c8-e7ba-4a8b-a539-c56e05689850:
+    type: memory
+    name: Memory 3
+    inputs:
+      operation: delete
+      id: '1'
+      role: user
+  a41aba6a-5aff-4b98-bdf1-e3a9ae45da69:
+    type: memory
+    name: Memory 2
+    inputs:
+      operation: get
+      id: '1'
+      role: user
+    connections:
+      success: 6f5b216a-3e63-4dff-aedb-3c250e5ced83
+  d988eb83-11ca-4987-b347-0006ecc127a1:
+    type: mistral_parse
+    name: Mistral Parser 1
+    inputs:
+      inputMethod: url
+      filePath: <urlmaker.result>
+      resultType: markdown
+    connections:
+      success: 25ba9c24-aaff-414c-ba49-a20344661eef
+      error: dbccbc29-f4c1-48ef-8364-540749c7ab97
+    parentId: f4529b70-7763-49be-a6c8-0388fae01390
